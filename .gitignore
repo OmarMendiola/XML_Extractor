@@ -1,0 +1,10 @@
+# Ignorar entorno virtual (La carpeta pesada de tu foto)
+.venv/
+venv/
+
+# Ignorar configuración de PyCharm (La otra carpeta de tu foto)
+.idea/
+
+# Ignorar archivos compilados de Python
+__pycache__/
+*.pyc
