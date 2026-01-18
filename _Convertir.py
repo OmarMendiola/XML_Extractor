@@ -5,12 +5,33 @@ import xml.etree.ElementTree as ET
 import tkinter as tk
 from tkinter import filedialog
 
+# --- CATALOGO DE REGIMENES FISCALES (Fuente: SAT) ---
+CATALOGO_REGIMENES = {
+    '601': 'General de Ley Personas Morales',
+    '603': 'Personas Morales con Fines no Lucrativos',
+    '605': 'Sueldos y Salarios e Ingresos Asimilados a Salarios',
+    '606': 'Arrendamiento',
+    '607': 'Régimen de Enajenación o Adquisición de Bienes',
+    '608': 'Demás ingresos',
+    '610': 'Residentes en el Extranjero sin Establecimiento Permanente en México',
+    '611': 'Ingresos por Dividendos (socios y accionistas)',
+    '612': 'Personas Físicas con Actividades Empresariales y Profesionales',
+    '614': 'Ingresos por intereses',
+    '615': 'Régimen de los ingresos por obtención de premios',
+    '616': 'Sin obligaciones fiscales',
+    '620': 'Sociedades Cooperativas de Producción que optan por diferir sus ingresos',
+    '621': 'Incorporación Fiscal',
+    '622': 'Actividades Agrícolas, Ganaderas, Silvícolas y Pesqueras',
+    '623': 'Opcional para Grupos de Sociedades',
+    '624': 'Coordinados',
+    '625': 'Régimen de las Actividades Empresariales con ingresos a través de Plataformas Tecnológicas',
+    '626': 'Régimen Simplificado de Confianza'
+}
 
 def obtener_datos_cfdi(archivo_xml):
     """
     Parsea un archivo XML de CFDI 4.0 y devuelve un diccionario con los datos clave.
-    Soporta Facturas (I) y Complementos de Pago (P).
-    Corregido para evitar DeprecationWarning en Python 3.12+.
+    Incluye la descripción del régimen fiscal en lugar de solo la clave.
     """
     try:
         tree = ET.parse(archivo_xml)
@@ -29,6 +50,16 @@ def obtener_datos_cfdi(archivo_xml):
         emisor = root.find('cfdi:Emisor', ns)
         receptor = root.find('cfdi:Receptor', ns)
 
+        # --- EXTRACCIÓN Y MAPEO DE REGIMENES ---
+        # Emisor (Quien expide)
+        clave_regimen_emisor = emisor.get('RegimenFiscal', '') if emisor is not None else ''
+        nombre_regimen_emisor = CATALOGO_REGIMENES.get(clave_regimen_emisor, clave_regimen_emisor)
+
+        # Receptor (Quien recibe la factura)
+        # En CFDI 4.0 el atributo es "RegimenFiscalReceptor"
+        clave_regimen_receptor = receptor.get('RegimenFiscalReceptor', '') if receptor is not None else ''
+        nombre_regimen_receptor = CATALOGO_REGIMENES.get(clave_regimen_receptor, clave_regimen_receptor)
+
         # Datos generales
         tipo_comprobante = root.get('TipoDeComprobante', '')
         metodo_pago = root.get('MetodoPago', '')
@@ -46,7 +77,7 @@ def obtener_datos_cfdi(archivo_xml):
         if tipo_comprobante == 'P':
             pagos_node = complemento.find('pago20:Pagos', ns) if complemento is not None else None
             if pagos_node is not None:
-                # Buscamos el primer pago registrado
+                # Buscamos el primer pago registrado para datos generales
                 primer_pago = pagos_node.find('pago20:Pago', ns)
                 if primer_pago is not None:
                     forma_pago = primer_pago.get('FormaDePagoP', '')
@@ -55,8 +86,6 @@ def obtener_datos_cfdi(archivo_xml):
                     metodo_pago = "N/A (Pago)"
                     descripcion = "Pago recibido (REP)"
 
-                    # CORRECCIÓN DE WARNINGS AQUÍ:
-                    # Usamos 'is not None' en lugar de evaluar el objeto directamente
                     impuestos_p = primer_pago.find('pago20:ImpuestosP', ns)
                     if impuestos_p is not None:
                         traslados_p = impuestos_p.find('pago20:TrasladosP', ns)
@@ -93,8 +122,10 @@ def obtener_datos_cfdi(archivo_xml):
             'Fecha': root.get('Fecha', ''),
             'RFC Emisor': emisor.get('Rfc', '') if emisor is not None else '',
             'Nombre Emisor': emisor.get('Nombre', '') if emisor is not None else '',
+            'Regimen Emisor': nombre_regimen_emisor,  # <--- NUEVO CAMPO
             'RFC Receptor': receptor.get('Rfc', '') if receptor is not None else '',
             'Nombre Receptor': receptor.get('Nombre', '') if receptor is not None else '',
+            'Regimen Receptor': nombre_regimen_receptor, # <--- NUEVO CAMPO
             'Uso CFDI': receptor.get('UsoCFDI', '') if receptor is not None else '',
             'Descripcion (1er Concepto)': descripcion,
             'Moneda': moneda,
@@ -149,11 +180,11 @@ def main():
 
     print(f"Se encontraron {len(archivos_xml)} archivos. Procesando...")
 
-    # 2. Definir las columnas del CSV
+    # 2. Definir las columnas del CSV (Se agregaron Regimen Emisor y Receptor)
     columnas = [
         'Archivo', 'UUID', 'Fecha',
-        'RFC Emisor', 'Nombre Emisor',
-        'RFC Receptor', 'Nombre Receptor',
+        'RFC Emisor', 'Nombre Emisor', 'Regimen Emisor',
+        'RFC Receptor', 'Nombre Receptor', 'Regimen Receptor',
         'Uso CFDI', 'Descripcion (1er Concepto)',
         'SubTotal', 'Descuento', 'IVA Total', 'Total', 'Moneda',
         'Serie', 'Folio', 'Tipo de Comprobante',
@@ -172,6 +203,7 @@ def main():
             for xml_file in archivos_xml:
                 datos = obtener_datos_cfdi(xml_file)
                 if datos:
+                    # Filtrar solo las columnas definidas
                     datos_filtrados = {k: v for k, v in datos.items() if k in columnas}
                     writer.writerow(datos_filtrados)
                     contador += 1
